@@ -1,0 +1,348 @@
+name: Build ZWRT F7615TV3 (initramfs)
+
+# RAM-only Stage-1 test image for ZTE ZXHN F7615TV3.
+# This single file contains everything: it checks out ZWRT, adds the
+# F7615TV3 board DTS/mk, and builds initramfs.itb on GitHub Actions.
+# Usage: create a repository, add this file as .github/workflows/build.yml,
+# then run the "Build ZWRT F7615TV3 (initramfs)" workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-zwrt-f7615tv3
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  SRC_REPO: fxfall/ZWRT
+  # ZWRT next @ 2026-12-14 (already contains the sibling F7615MV3 port).
+  SRC_REF: e355b1e5ac1c942fe48c29b08201246036068e74
+  DEVICE: zte_f7615tv3
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout ZWRT source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SRC_REPO }}
+          ref: ${{ env.SRC_REF }}
+          path: src
+          fetch-depth: 0
+
+      - name: Free disk space and set up swap
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          swap_mb=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${swap_mb:-0}" -lt 3072 ]; then
+            set +e
+            sudo swapoff /swapfile 2>/dev/null
+            sudo rm -f /swapfile
+            sudo fallocate -l 4G /swapfile 2>/dev/null
+            if [ ! -s /swapfile ]; then
+              sudo rm -f /swapfile
+              sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+            fi
+            sudo chmod 600 /swapfile && sudo mkswap /swapfile >/dev/null && sudo swapon /swapfile
+            set -e
+          fi
+          df -h / && free -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev libelf-dev python3-dev \
+            python3-setuptools rsync swig unzip zlib1g-dev file wget bc cpio \
+            bzip2 xz-utils patch time autoconf automake libtool-bin pkg-config ccache zstd \
+            device-tree-compiler u-boot-tools
+          ccache --version | head -1
+
+      - name: Add F7615TV3 board files
+        run: |
+          set -euo pipefail
+          mkdir -p src/target/linux/zte/files/arch/arm64/boot/dts/zte
+          mkdir -p src/target/linux/zte/image/boards/community
+          base64 -d > src/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts <<'DTS_B64'
+          Ly8gU1BEWC1MaWNlbnNlLUlkZW50aWZpZXI6IEdQTC0yLjAtb25seSBPUiBCU0QtMi1DbGF1c2UK
+          LyoKICogRGV2aWNlIFRyZWUgZm9yIENoaW5hIFRlbGVjb20gWlRFIFpYSE4gRjc2MTVUVjMgKEhX
+          IFYzLjEsIHZpZD0xNCkKICoKICogRmFjdHMgdmVyaWZpZWQgb24gYSBsaXZlIE9FTSB1bml0IChT
+          VyBWNC4zLjBQMU4xMywgTGludXggNS40LjE5NikKICogdGhyb3VnaCB0aGUgc3RvY2sgcm9vdCBz
+          aGVsbCAocmVhZC1vbmx5IGNvbW1hbmRzKToKICogIC0gU29DOiAgICAgIFpURSBaWElDIFpYMjc5
+          MTMzICgyeCBDb3J0ZXgtQTUzIEAgMTAwMCBNSHopLCA1MTIgTWlCIEREUgogKiAgLSBjbWRsaW5l
+          OiAgcGF0Y2g9OWZmNzAwMDAgZWFybHlwcmludGs9cGwwMTEsMHgxMGQwZDAwMCB2aWQ9MTQgbWVt
+          PTUxMk0KICogIC0gRmxhc2g6ICAgIDI1NiBNaUIgU1BJLU5BTkQgKDEyOCBLaUIgZXJhc2UgYmxv
+          Y2tzKSwgc3RvY2sgL3Byb2MvbXRkOgogKiAgICAgICAgICAgICAgICAweDAwMDAwMDAwLi4weDAw
+          MzAwMDAwICB1LWJvb3QgICAgICAgICAgMyBNaUIgKFJPKQogKiAgICAgICAgICAgICAgICAweDAw
+          MzAwMDAwLi4weDAwNTAwMDAwICBvdGhlcnMgICAgICAgICAgMiBNaUIgKFJPKQogKiAgICAgICAg
+          ICAgICAgICAweDAwNTAwMDAwLi4weDAwOTAwMDAwICBwYXJhbWV0ZXIgdGFncyAgNCBNaUIgKFJP
+          KQogKiAgICAgICAgICAgICAgICAweDAwOTAwMDAwLi4weDAwZDAwMDAwICB3bGFuICAgICAgICAg
+          ICAgNCBNaUIgKFJPKQogKiAgICAgICAgICAgICAgICAweDAwZDAwMDAwLi4weDAxNTAwMDAwICB1
+          c2VyY2ZnICAgICAgICAgOCBNaUIgKFJPKQogKiAgICAgICAgICAgICAgICAweDAxNTAwMDAwLi4w
+          eDAyNTAwMDAwICBmcmFtZXdvcmsgICAgICAxNiBNaUIgKFJPKQogKiAgICAgICAgICAgICAgICAw
+          eDAyNTAwMDAwLi4weDAzNTAwMDAwICBmcmFtZXdvcmsxICAgICAxNiBNaUIgKFJPKQogKiAgICAg
+          ICAgICAgICAgICAweDAzNTAwMDAwLi4weDAzNzAwMDAwICBkYnVzICAgICAgICAgICAgMiBNaUIg
+          KFJPKQogKiAgICAgICAgICAgICAgICAweDAzNzAwMDAwLi4weDA2NzAwMDAwICBrZXJuZWwxICAg
+          ICAgICA0OCBNaUIKICogICAgICAgICAgICAgICAgMHgwNjcwMDAwMC4uMHgwOTcwMDAwMCAga2Vy
+          bmVsMiAgICAgICAgNDggTWlCCiAqICAgICAgICAgICAgICAgIDB4MDk3MDAwMDAuLjB4MGZmMDAw
+          MDAgIHBsdWdpbl9kYXRhICAgMTA0IE1pQgogKiAgICAgICAgICAgICAgICAweDBmZjAwMDAwLi4w
+          eDEwMDAwMDAwICAoU1BJLU5BTkQgdGFpbCBCQlQgcmVzZXJ2ZSwgMSBNaUIpCiAqICAgICAgICAg
+          ICAgICByb290ZnMxICgweDI0MjAwMDApIGFuZCByb290ZnMyICgweDJhNjAwMDApIGFyZSBvdmVy
+          bGFwcGluZwogKiAgICAgICAgICAgICAgdmlld3MgaW5zaWRlIGtlcm5lbDEva2VybmVsMiBhbmQg
+          YXJlIG5vdCB1c2VkIGJ5IFpXUlQuCiAqICAtIEV0aGVybmV0OiAxeCAyLjVHYkUgUmVhbHRlayBS
+          VEw4MjIxQiAoQ2xhdXNlIDQ1KSBAIE1ESU8wIFBIWSAxIC0+CiAqICAgICAgICAgICAgICBYTUFD
+          MC9YUENTMCAobGFuMSk7IGhhcmR3YXJlIHJlc2V0IG9uIGdwaW8wLjguCiAqICAgICAgICAgICAg
+          ICAzeCAxR2JFIGludGVybmFsIFpURSBHRSBQSFkgMHhiLi4weGQgLT4gbGFuMi4ubGFuNC4KICog
+          IC0gVXBzdHJlYW0gUE9OOiBvcHRpY2FsIG1hbmFnZW1lbnQgb24gU29DIEkyQzEgcGFkcyBwMC04
+          L3AwLTkKICogICAgICAgICAgICAgIChncGlvMC45IFNDTCAvIGdwaW8wLjEwIFNEQSksIGxhc2Vy
+          IFRYIHBvd2VyLWRvd24gb24KICogICAgICAgICAgICAgIGdwaW8yLjIgKGFjdGl2ZS1sb3cpLiBD
+          YWxpYnJhdGlvbiBibG9icyBib2JfR04yOEw5Nl9lcG9uLmJpbiAvCiAqICAgICAgICAgICAgICBi
+          b2JfR04yOEw5Nl9ncG9uLmJpbiAoMTAyOCBCIGVhY2gpIGxpdmUgaW4gInBhcmFtZXRlciB0YWdz
+          Ii4KICogIC0gV2ktRmk6ICAgIE1lZGlhVGVrIE1UNzkxNiBEQkRDIFdpLUZpIDYsIHNpbmdsZSBQ
+          Q0llIEhJRgogKiAgICAgICAgICAgICAgKDE0YzM6NzkwNiBAIDAwMDA6MDE6MDAuMCwgZG9tYWlu
+          IDApIHdpdGggMzIgTWlCIFdPRSB3aW5kb3cKICogICAgICAgICAgICAgIGF0IDB4OTMwMDAwMDA7
+          IHN0b2NrIC93bGFuL2NhbGRhdGEgaXMgNjU1MzYwIEIuCiAqICAtIFVTQjogICAgICB0d28geEhD
+          SSBjb250cm9sbGVycyBwcmVzZW50IChwb3J0aW5mbyB1c2I9MSkuCiAqICAtIHBpbm11eDogICBP
+          RU0gUzQ1QlNQX3Bvd2VyX2FuZF9kcml2ZXJfY2FwICh2aWQ9MTQpIHdyaXRlcwogKiAgICAgICAg
+          ICAgICAgMHgxMGUyMDA2YyA9IDB4MjI4YTI4OTAgKFBPTiBUWCBidXJzdCBwYWQgcDItMikuCiAq
+          CiAqIFN0YWdlLTEgc2FmZXR5OiB0aGlzIGluaXRpYWwgcG9ydCBib290cyBSQU0tb25seSBpbml0
+          cmFtZnMuaXRiLiAgQWxsCiAqIGZhY3RvcnkgcGFydGl0aW9ucyBwbHVzIGtlcm5lbC91YmkgYXJl
+          IG1hcmtlZCByZWFkLW9ubHkgaW4gdGhpcyBEVFMgYW5kCiAqIHRoZSBpbWFnZSBwcm9maWxlIGVt
+          aXRzIG5vIHN5c3VwZ3JhZGUgaW1hZ2UuICBPbmx5IGFmdGVyIGxpdmUgVEZUUCAvCiAqIGtleGVj
+          IGJvb3QgdmVyaWZpY2F0aW9uIHNob3VsZCBrZXJuZWwvdWJpIGJlIG1hZGUgd3JpdGFibGUgYW5k
+          IGEKICogcGVyc2lzdGVudCBpbWFnZSBiZSBwcm9kdWNlZC4KICovCi9kdHMtdjEvOwoKI2luY2x1
+          ZGUgPGR0LWJpbmRpbmdzL2xlZHMvY29tbW9uLmg+CiNpbmNsdWRlICJ6eDI3OTEzMy14Z3Bvbi1v
+          bnUuZHRzaSIKCi8gewoJbW9kZWwgPSAiWlRFIFpYSE4gRjc2MTVUVjMiOwoJY29tcGF0aWJsZSA9
+          ICJ6dGUsZjc2MTV0djMiLCAienRlLHp4aG4tZjc2MTV0djMiLCAienRlLHp4Mjc5MTMzIjsKCgkv
+          KgoJICogQ2FuZGlkYXRlIGZyb250LXBhbmVsIEV0aGVybmV0IHNvY2tldCBMRURzLiAgZ3BpbzQu
+          Mi4uZ3BpbzQuNSBhcmUKCSAqIGhvbW9sb2dvdXMgd2l0aCB0aGUgc2libGluZyBGNzYxNVVWM2Iv
+          Rjc2MTVNVjMgYm9hcmRzIGFuZCBhcmUKCSAqIGRlY2xhcmVkIGFjdGl2ZS1sb3c7IHZlcmlmeSB2
+          aXN1YWxseSBhZnRlciB0aGUgZmlyc3QgYm9vdC4KCSAqLwoJbGVkcyB7CgkJY29tcGF0aWJsZSA9
+          ICJncGlvLWxlZHMiOwoKCQlsZWQtbGFuMSB7CgkJCS8qIENhbmRpZGF0ZTogdmVyaWZ5IHZpc3Vh
+          bGx5IG9uIEY3NjE1VFYzICovCgkJCWNvbG9yID0gPExFRF9DT0xPUl9JRF9HUkVFTj47CgkJCWZ1
+          bmN0aW9uID0gImxhbjEiOwoJCQlncGlvcyA9IDwmZ3BpbzQgMiBHUElPX0FDVElWRV9MT1c+OwoJ
+          CQlkZWZhdWx0LXN0YXRlID0gIm9mZiI7CgkJfTsKCgkJbGVkLWxhbjIgewoJCQkvKiBDYW5kaWRh
+          dGU6IHZlcmlmeSB2aXN1YWxseSBvbiBGNzYxNVRWMyAqLwoJCQljb2xvciA9IDxMRURfQ09MT1Jf
+          SURfR1JFRU4+OwoJCQlmdW5jdGlvbiA9ICJsYW4yIjsKCQkJZ3Bpb3MgPSA8JmdwaW80IDMgR1BJ
+          T19BQ1RJVkVfTE9XPjsKCQkJZGVmYXVsdC1zdGF0ZSA9ICJvZmYiOwoJCX07CgoJCWxlZC1sYW4z
+          IHsKCQkJLyogQ2FuZGlkYXRlOiB2ZXJpZnkgdmlzdWFsbHkgb24gRjc2MTVUVjMgKi8KCQkJY29s
+          b3IgPSA8TEVEX0NPTE9SX0lEX0dSRUVOPjsKCQkJZnVuY3Rpb24gPSAibGFuMyI7CgkJCWdwaW9z
+          ID0gPCZncGlvNCA0IEdQSU9fQUNUSVZFX0xPVz47CgkJCWRlZmF1bHQtc3RhdGUgPSAib2ZmIjsK
+          CQl9OwoKCQlsZWQtbGFuNCB7CgkJCS8qIENhbmRpZGF0ZTogdmVyaWZ5IHZpc3VhbGx5IG9uIEY3
+          NjE1VFYzICovCgkJCWNvbG9yID0gPExFRF9DT0xPUl9JRF9HUkVFTj47CgkJCWZ1bmN0aW9uID0g
+          ImxhbjQiOwoJCQlncGlvcyA9IDwmZ3BpbzQgNSBHUElPX0FDVElWRV9MT1c+OwoJCQlkZWZhdWx0
+          LXN0YXRlID0gIm9mZiI7CgkJfTsKCX07CgoJcmVzZXJ2ZWQtbWVtb3J5IHsKCQkvKiAzMiBNaUIg
+          V2ktRmkgV09FIG9mZmxvYWQgd2luZG93IChzdG9jayB3b2VAMTkyNDAwMDApLiAqLwoJCXdvZV9k
+          ZHJfcmVzZXJ2ZWQ6IGJ1ZmZlckA5MzAwMDAwMCB7CgkJCXJlZyA9IDwweDAgMHg5MzAwMDAwMCAw
+          eDAgMHgwMjAwMDAwMD47CgkJCW5vLW1hcDsKCQl9OwoKCQkvKiBFTDMgU2VjdXJlIE1vbml0b3Ig
+          LyBQU0NJIHJlc2lkZW50IHJlZ2lvbiAoT0VNIHBhdGNoPTlmZjcwMDAwKS4gKi8KCQlzZWNtb25f
+          cmVzZXJ2ZWQ6IGJ1ZmZlckA5ZmY3MDAwMCB7CgkJCXJlZyA9IDwweDAgMHg5ZmY3MDAwMCAweDAg
+          MHgwMDA5MDAwMD47CgkJCW5vLW1hcDsKCQl9OwoJfTsKCglzb2MgewoJCS8qCgkJICogRmFsbGJh
+          Y2sgaGFyZHdhcmUgbWV0YWRhdGEgZm9yIHp0ZS1wb24tdG9vbHMgKHZpZD0xNCAvIDB4MGUpLgoJ
+          CSAqIEtlZXAgdmVuZG9yLW5ldXRyYWwgc28gQk9TQSBhdXRvLWRldGVjdGlvbiBpbiB6dGUtcG9u
+          LWNhbGlicmF0ZQoJCSAqIC8genRlLXBvbmN0bCByZW1haW5zIGF1dGhvcml0YXRpdmUuCgkJICov
+          CgkJYmRpbmZvQDAgewoJCQljb21wYXRpYmxlID0gInp4aWMsengyNzkxMzMtYm9hcmQiLCAienhp
+          Yyx6eC1ib2FyZCI7CgkJCWJvYXJkX2luZm9faWQgPSA8MHgwZT47CgkJCWJvYXJkX2luZm9fbmFt
+          ZSA9ICJGNzYxNVRWMyIsICJWMy4xIjsKCQkJb3V0ZXJwaHlfZGVzY19uYW1lID0gIiIsICJwaHlf
+          UlRMODIyNiIsICIiOwoJCX07Cgl9Owp9OwoKLyoKICogT0VNIFM0NUJTUF9wb3dlcl9hbmRfZHJp
+          dmVyX2NhcCAodmlkPTE0KToKICogIC0gMHgxMGUyMDA2YyA9IDB4MjI4YTI4OTA6IFBPTiBUWCBi
+          dXJzdC1lbmFibGUgKHAyLTIpIHBhZCBkcml2ZS9iaWFzCiAqLwomcGluY3RybCB7Cgl6dGUscGFk
+          LWNmZyA9IDwweDZjIDB4MjI4YTI4OTA+Owp9OwoKLyoKICogUmVsZWFzZSBwMC05IChncGlvMC4x
+          MCA9IG9wdGljYWwgSTJDMSBTREEpIGZyb20gaW5oZXJpdGVkICZwd21fcGlucyBzbwogKiBzdHJp
+          Y3QgcGlubXV4IGRvZXMgbm90IGxvY2sgcDAtOSB0byBQV00xLCBrZWVwaW5nIHAwLTEzIGZvciBD
+          UFUgUFdNLgogKi8KJnB3bV9waW5zIHsKCXBpbnMgPSAicDAtMTMiOwp9OwoKLyoKICogT0VNIG9w
+          dGljYWwgbWFuYWdlbWVudCBidXMgb24gU29DIEkyQzEgcGFkcyBwMC04IChncGlvMC45ID0gU0NM
+          KSAvCiAqIHAwLTkgKGdwaW8wLjEwID0gU0RBKS4gIFN0b2NrIEkyQyBkZXZpY2VzOiAxLTAwNTAs
+          IDEtMDA1MSwgMS0wMDU0LgogKi8KJnBvbl9pMmMgewoJc2NsLWdwaW9zID0gPCZncGlvMCA5IChH
+          UElPX0FDVElWRV9ISUdIIHwgR1BJT19PUEVOX0RSQUlOKT47CglzZGEtZ3Bpb3MgPSA8JmdwaW8w
+          IDEwIChHUElPX0FDVElWRV9ISUdIIHwgR1BJT19PUEVOX0RSQUlOKT47Cn07CgovKgogKiBCb3Ro
+          IHhIQ0kgY29udHJvbGxlcnMgYXJlIHByZXNlbnQgb24gdGhlIHN0b2NrIGJvYXJkICh1c2I9MSBp
+          bgogKiAvcHJvYy9jYXBhYmlsaXR5L3BvcnRpbmZvKS4gICZ1c2IzIGlzIG9rYXkgaW4gdGhlIHNo
+          YXJlZCBkdHNpOyBlbmFibGUKICogJnVzYjIgZXhwbGljaXRseS4KICovCiZ1c2IyIHsKCXN0YXR1
+          cyA9ICJva2F5IjsKfTsKCiZtZGlvMCB7CglwaW5jdHJsLW5hbWVzID0gImRlZmF1bHQiOwoJcGlu
+          Y3RybC0wID0gPCZtZGlvMF9waW5zPjsKCgkvKgoJICogMi41R2JFIFBIWSBhdCBNRElPMCBhZGRy
+          ZXNzIDEgKFJlYWx0ZWsgUlRMODIyMUIsIEM0NSkuICBIYXJkd2FyZQoJICogcmVzZXQgb24gZ3Bp
+          bzAuOCAoYWN0aXZlLWxvdykgbWF0Y2hlcyB0aGUgc2libGluZyBGNzYxNSBib2FyZCBmYW1pbHku
+          CgkgKiBBbHRlcm5hdGUgQk9NIGJhdGNoZXMgYXJlIGF1dG8tZGV0ZWN0ZWQgYnkgdGhlIEM0NSBm
+          YWxsYmFjay4KCSAqLwoJcmVzZXQtZ3Bpb3MgPSA8JmdwaW8wIDggR1BJT19BQ1RJVkVfTE9XPjsK
+          CXJlc2V0LWRlbGF5LXVzID0gPDUwMDAwPjsKCXJlc2V0LXBvc3QtZGVsYXktdXMgPSA8MzAwMDAw
+          PjsKCglwaHlfMjVnOiBldGhlcm5ldC1waHlAMSB7CgkJY29tcGF0aWJsZSA9ICJldGhlcm5ldC1w
+          aHktaWVlZTgwMi4zLWM0NSI7CgkJcmVnID0gPDB4MT47Cgl9Owp9OwoKJm1kaW8xIHsKCXN0YXR1
+          cyA9ICJkaXNhYmxlZCI7Cn07CgombnBwdCB7CglsYWJlbCA9ICJsYW4xIjsKCXBoeS1oYW5kbGUg
+          PSA8JnBoeV8yNWc+Owp9OwoKJmRpcmVjdF9nZV9wb3J0cyB7Cglwb3J0QDEgewoJCWxhYmVsID0g
+          ImxhbjIiOwoJfTsKCglwb3J0QDIgewoJCWxhYmVsID0gImxhbjMiOwoJfTsKCglwb3J0QDMgewoJ
+          CWxhYmVsID0gImxhbjQiOwoJfTsKfTsKCi8qCiAqIEJPU0EgbGFzZXIgVFggcG93ZXItZG93biBp
+          cyBncGlvMi4yIChhY3RpdmUtbG93KS4gIFRoZSBQT04gcHJvdG9jb2wKICogKFhHLVBPTi9HUE9O
+          LzEwRy1FUE9OIGV0Yy4pIGlzIHNlbGVjdGVkIGR5bmFtaWNhbGx5IGJ5IHp0ZS1wb25kIGZyb20K
+          ICogY2FsaWJyYXRpb24gYmxvYnMgaW4gInBhcmFtZXRlciB0YWdzIi4KICovCiZwb25fcG9ydCB7
+          Cgl0eHAtZ3Bpb3MgPSA8JmdwaW8yIDIgR1BJT19BQ1RJVkVfTE9XPjsKfTsKCiZzcGlmYyB7Cglz
+          cGktbWF4LWZyZXF1ZW5jeSA9IDw1MDAwMDAwMD47CglzdGF0dXMgPSAib2theSI7CgoJZmxhc2hA
+          MCB7CgkJY29tcGF0aWJsZSA9ICJzcGktbmFuZCI7CgkJcmVnID0gPDA+OwoJCXBhcnRpdGlvbnMt
+          b25seTsKCQlzcGktbWF4LWZyZXF1ZW5jeSA9IDw1MDAwMDAwMD47CgkJc3BpLXR4LWJ1cy13aWR0
+          aCA9IDwxPjsKCQlzcGktcngtYnVzLXdpZHRoID0gPDE+OwoKCQlwYXJ0aXRpb25zIHsKCQkJY29t
+          cGF0aWJsZSA9ICJmaXhlZC1wYXJ0aXRpb25zIjsKCQkJI2FkZHJlc3MtY2VsbHMgPSA8MT47CgkJ
+          CSNzaXplLWNlbGxzID0gPDE+OwoKCQkJcGFydGl0aW9uQDAgewoJCQkJbGFiZWwgPSAidS1ib290
+          IjsKCQkJCXJlZyA9IDwweDAwMDAwMDAwIDB4MDAzMDAwMDA+OwoJCQkJcmVhZC1vbmx5OwoJCQl9
+          OwoKCQkJcGFydGl0aW9uQDMwMDAwMCB7CgkJCQlsYWJlbCA9ICJvdGhlcnMiOwoJCQkJcmVnID0g
+          PDB4MDAzMDAwMDAgMHgwMDIwMDAwMD47CgkJCQlyZWFkLW9ubHk7CgkJCX07CgoJCQlwYXJ0aXRp
+          b25ANTAwMDAwIHsKCQkJCWxhYmVsID0gInBhcmFtZXRlciB0YWdzIjsKCQkJCXJlZyA9IDwweDAw
+          NTAwMDAwIDB4MDA0MDAwMDA+OwoJCQkJcmVhZC1vbmx5OwoJCQl9OwoKCQkJcGFydGl0aW9uQDkw
+          MDAwMCB7CgkJCQlsYWJlbCA9ICJ3bGFuIjsKCQkJCXJlZyA9IDwweDAwOTAwMDAwIDB4MDA0MDAw
+          MDA+OwoJCQkJcmVhZC1vbmx5OwoJCQl9OwoKCQkJcGFydGl0aW9uQGQwMDAwMCB7CgkJCQlsYWJl
+          bCA9ICJ1c2VyY2ZnIjsKCQkJCXJlZyA9IDwweDAwZDAwMDAwIDB4MDA4MDAwMDA+OwoJCQkJcmVh
+          ZC1vbmx5OwoJCQl9OwoKCQkJcGFydGl0aW9uQDE1MDAwMDAgewoJCQkJbGFiZWwgPSAiZnJhbWV3
+          b3JrIjsKCQkJCXJlZyA9IDwweDAxNTAwMDAwIDB4MDEwMDAwMDA+OwoJCQkJcmVhZC1vbmx5OwoJ
+          CQl9OwoKCQkJcGFydGl0aW9uQDI1MDAwMDAgewoJCQkJbGFiZWwgPSAiZnJhbWV3b3JrMSI7CgkJ
+          CQlyZWcgPSA8MHgwMjUwMDAwMCAweDAxMDAwMDAwPjsKCQkJCXJlYWQtb25seTsKCQkJfTsKCgkJ
+          CXBhcnRpdGlvbkAzNTAwMDAwIHsKCQkJCWxhYmVsID0gImRidXMiOwoJCQkJcmVnID0gPDB4MDM1
+          MDAwMDAgMHgwMDIwMDAwMD47CgkJCQlyZWFkLW9ubHk7CgkJCX07CgoJCQkvKgoJCQkgKiBTdGFn
+          ZS0xIHJlY2xhaW1lZCBsYXlvdXQ6CgkJCSAqICAga2VybmVsIEAgMHgwMzcwMDAwMCAoMTYgTWlC
+          KQoJCQkgKiAgIHViaSAgICBAIDB4MDQ3MDAwMDAgKDE4NCBNaUIsIDB4MGI4MDAwMDApCgkJCSAq
+          ICAgICAgICAgICB0aHJvdWdoIDB4MGZmMDAwMDAsIGtlZXBpbmcgdGhlIDEgTWlCCgkJCSAqICAg
+          ICAgICAgICBTUEktTkFORCBCQlQgdGFpbCByZXNlcnZlZC4KCQkJICogQm90aCBhcmUgcmVhZC1v
+          bmx5IHVudGlsIFJBTS1ib290IHRlc3Rpbmcgc3VjY2VlZHMuCgkJCSAqLwoJCQlwYXJ0aXRpb25A
+          MzcwMDAwMCB7CgkJCQlsYWJlbCA9ICJrZXJuZWwiOwoJCQkJcmVnID0gPDB4MDM3MDAwMDAgMHgw
+          MTAwMDAwMD47CgkJCQlyZWFkLW9ubHk7CgkJCX07CgoJCQlwYXJ0aXRpb25ANDcwMDAwMCB7CgkJ
+          CQlsYWJlbCA9ICJ1YmkiOwoJCQkJcmVnID0gPDB4MDQ3MDAwMDAgMHgwYjgwMDAwMD47CgkJCQly
+          ZWFkLW9ubHk7CgkJCX07CgoJCQlwYXJ0aXRpb25AZmYwMDAwMCB7CgkJCQlsYWJlbCA9ICJiYnRf
+          cmVzZXJ2ZWQiOwoJCQkJcmVnID0gPDB4MGZmMDAwMDAgMHgwMDEwMDAwMD47CgkJCQlyZWFkLW9u
+          bHk7CgkJCX07CgkJfTsKCX07Cn07CgovKgogKiBUaGUgRjc2MTVUVjMgaGFzIGEgc2luZ2xlIFdp
+          LUZpIFBDSWUgZGV2aWNlIChNVDc5MTYgMTRjMzo3OTA2IGF0CiAqIDAwMDA6MDE6MDAuMCwgUENJ
+          ZSBkb21haW4gMCkuICBEbyBub3QgZW5hYmxlIHRoZSBzZWNvbmQgUENJZS9NU0kKICogY29udHJv
+          bGxlci4KICovCiZtc2kwIHsKCXN0YXR1cyA9ICJva2F5IjsKfTsKCiZwY2llMCB7CglzdGF0dXMg
+          PSAib2theSI7Cn07CgombXNpMSB7CglzdGF0dXMgPSAiZGlzYWJsZWQiOwp9OwoKJnBjaWUxIHsK
+          CXN0YXR1cyA9ICJkaXNhYmxlZCI7Cn07Cgomd29lIHsKCW1lbW9yeS1yZWdpb24gPSA8JndvZV9k
+          ZHJfcmVzZXJ2ZWQ+OwoJc3RhdHVzID0gIm9rYXkiOwp9Owo=
+          DTS_B64
+          base64 -d > src/target/linux/zte/image/boards/community/zte_f7615tv3.mk <<'MK_B64'
+          IyBTUERYLUxpY2Vuc2UtSWRlbnRpZmllcjogR1BMLTIuMC1vbmx5CiMKIyBaVEUgWlhITiBGNzYx
+          NVRWMyAoQ2hpbmEgVGVsZWNvbSBXaS1GaSA2IFBPTiBnYXRld2F5LCBIVyBWMy4xLCB2aWQ9MTQp
+          OgojICAtIFpYMjc5MTMzICgxMzNzIFNlY3VyZSBCb290LCBkdWFsIENvcnRleC1BNTMpLCA1MTIg
+          TWlCIEREUiAodW5pZm9ybQojICAgIDMyIE1pQiBQT04gTlBVIFNFLUREUiBAIDB4OTEwMDAwMDAg
+          KyBkZWRpY2F0ZWQgMzIgTWlCIFdpLUZpIFdPRSBvZmZsb2FkCiMgICAgQCAweDkzMDAwMDAwICsg
+          NTc2IEtpQiBFTDMgc2VjbW9uIEAgMHg5ZmY3MDAwMCksIDI1NiBNaUIgU1BJLU5BTkQuCiMgIC0g
+          U3RvY2sgcGFydGl0aW9uIGxheW91dCAodmVyaWZpZWQgdmlhIC9wcm9jL210ZCBvbiBsaXZlIHVu
+          aXQpOgojICAgICAgdS1ib290IDNNIHwgb3RoZXJzIDJNIHwgcGFyYW1ldGVyIHRhZ3MgNE0gfCB3
+          bGFuIDRNIHwgdXNlcmNmZyA4TSB8CiMgICAgICBmcmFtZXdvcmsgMTZNIHwgZnJhbWV3b3JrMSAx
+          Nk0gfCBkYnVzIDJNIHwga2VybmVsMSA0OE0gfAojICAgICAga2VybmVsMiA0OE0gfCBwbHVnaW5f
+          ZGF0YSAxMDRNICgrIDFNIHRhaWwgQkJUIHJlc2VydmUpLgojICAtIDF4IDIuNUdiRSBSVEw4MjIx
+          QiAoQzQ1IEAgTURJTzAgUEhZMSwgcmVzZXQgZ3BpbzAuOCkgKyAzeCAxRyArIGR1YWwgVVNCLgoj
+          ICAtIFVwc3RyZWFtIFBPTiBvbiBTb0MgSTJDMSBwYWRzIHAwLTgvcDAtOSAoaTJjLTEgMHg1MC8w
+          eDUxLzB4NTQpLAojICAgIFNlbXRlY2ggR04yOEw5NiBjYWxpYnJhdGlvbiBibG9icyAoMTAyOCBC
+          KSBpbiAicGFyYW1ldGVyIHRhZ3MiLAojICAgIGxhc2VyIFRYIHBvd2VyLWRvd24gb24gZ3BpbzIu
+          Mi4KIyAgLSBNZWRpYVRlayBNVDc5MTYgREJEQyBXaS1GaSA2IG9uIHNpbmdsZSBQQ0llIGRvbWFp
+          biAwICgxNGMzOjc5MDYpLAojICAgIDY1NTM2MCBCIC93bGFuL2NhbGRhdGEgZXh0cmFjdGVkIHJl
+          YWQtb25seSBieSB6dGUtd2xhbi1jYWxkYXRhOwojICAgIG5hdGl2ZSBtYWM4MDIxMS9tdDc2IChr
+          bW9kLW10NzkxNWUpIGFuZCBXT0Ugb2ZmbG9hZC4KIwojIFN0YWdlLTEgdGVzdGluZyBlbWl0cyBS
+          QU0tb25seSBpbml0cmFtZnMuaXRiIChJTUFHRVMgOj0gLyBBUlRJRkFDVFMgOj0pCiMgd2hpbGUg
+          ZXZlcnkgZmxhc2ggcGFydGl0aW9uIHN0YXlzIHJlYWQtb25seSB1bnRpbCBURlRQL2tleGVjIGJv
+          b3QsCiMgUE9OLCAyLjVHIGFuZCBXaS1GaSBhcmUgdmVyaWZpZWQgb24gdGhlIGxpdmUgdW5pdC4K
+          CmRlZmluZSBEZXZpY2UvenRlX2Y3NjE1dHYzCiAgJChEZXZpY2UvenRlLXhncG9uLW9udS1uYW5k
+          LXViaSkKICBERVZJQ0VfVkVORE9SIDo9IFpURQogIERFVklDRV9NT0RFTCA6PSBaWEhOIEY3NjE1
+          VFYzCiAgREVWSUNFX0RUUyA6PSB6eDI3OTEzMy16dGUtZjc2MTV0djMKICBLRVJORUxfU0laRSA6
+          PSAxNjM4NGsKICBERVZJQ0VfUEFDS0FHRVMgKz0gXAoJa21vZC1tdDc5MTVlIFwKCWttb2QtbXQ3
+          OTE2LWZpcm13YXJlIFwKCXdwYWQtb3BlbnNzbCBcCgl6dGUtd2xhbi1jYWxkYXRhCiAgU1VQUE9S
+          VEVEX0RFVklDRVMgOj0genRlLGY3NjE1dHYzIHp0ZSx6eGhuLWY3NjE1dHYzCiAgSU1BR0VTIDo9
+          CiAgQVJUSUZBQ1RTIDo9CmVuZGVmClRBUkdFVF9ERVZJQ0VTICs9IHp0ZV9mNzYxNXR2Mwo=
+          MK_B64
+          test -s src/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
+          test -s src/target/linux/zte/image/boards/community/zte_f7615tv3.mk
+
+      - name: Update and install feeds
+        working-directory: src
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure target
+        working-directory: src
+        run: |
+          set -euo pipefail
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7615tv3=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          CONFIG_CCACHE_DIR="/home/runner/.ccache"
+          EOF
+          make defconfig
+          grep -qx 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7615tv3=y' .config
+          grep -qx 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
+
+      - name: Restore ccache and downloaded sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ccache
+            src/dl
+          key: f7615tv3-${{ hashFiles('src/feeds.conf*') }}
+          restore-keys: |
+            f7615tv3-
+
+      - name: Download source packages
+        working-directory: src
+        run: |
+          ccache -M 2G || true
+          make download -j8 || make download -j1 V=s
+
+      - name: Build initramfs
+        working-directory: src
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Collect build output
+        working-directory: src
+        run: |
+          echo "=== build output ==="
+          ls -lh bin/targets/zte/zx279133/ || true
+          find bin/targets/zte/zx279133 -maxdepth 2 -type f -printf '%p %s\n' | sort || true
+
+      - name: Upload initramfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-f7615tv3-initramfs
+          path: |
+            src/bin/targets/zte/zx279133/*.itb
+            src/bin/targets/zte/zx279133/**/*.itb
+            src/bin/targets/zte/zx279133/sha256sums
+            src/bin/targets/zte/zx279133/profiles.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Publish initramfs to Release
+        if: success()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(src/bin/targets/zte/zx279133/*.itb
+                 src/bin/targets/zte/zx279133/sha256sums
+                 src/bin/targets/zte/zx279133/profiles.json)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no release assets found"
+            exit 1
+          fi
+          tag="f7615tv3-stage1-${{ github.run_number }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" \
+              --title "F7615TV3 Stage-1 initramfs #${{ github.run_number }}" \
+              --notes "Stage-1 RAM-only initramfs test image for ZTE ZXHN F7615TV3. Commit: ${{ github.sha }}"
+          fi
+          echo "Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$tag"
