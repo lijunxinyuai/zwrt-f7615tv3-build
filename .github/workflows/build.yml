@@ -18,8 +18,10 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   SRC_REPO: fxfall/ZWRT
-  # ZWRT next @ 2026-12-14 (already contains the sibling F7615MV3 port).
-  SRC_REF: e355b1e5ac1c942fe48c29b08201246036068e74
+  # ZWRT next @ 2026-12-26: includes the F7615TV3 V3.0 board profile and
+  # updated ZX279133 watchdog/SFC drivers. The V3.1 board files are injected
+  # below because upstream only has the V3.0/vid=142 profile.
+  SRC_REF: b3bbdd69ff3f9d1de95e8ab4d20d217a054fbe67
   DEVICE: zte_f7615tv3
 
 jobs:
