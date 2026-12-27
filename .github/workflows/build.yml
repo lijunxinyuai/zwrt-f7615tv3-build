@@ -242,15 +242,15 @@ jobs:
           bWl0czoKIyAgIC0gc3F1YXNoZnMgc3lzdXBncmFkZS5iaW4gKHBlcnNpc3RlbnQgaW5zdGFsbGVy
           KQojICAgLSBpbml0cmFtZnMuaXRiIChSQU0gcmVjb3ZlcnkgLyBmaXJzdC1pbnN0YWxsIGhlbHBl
           cikKIwojIFRoZSBwZXJzaXN0ZW50IGtlcm5lbCBjb21tYW5kIGxpbmUgbXVzdCBpbmNsdWRlIHJv
-          b3Q9dWJpMDpyb290ZnMgYW5kCiMgdWJpLm10ZD11YmkgKGFkZGVkIGJ5IHRoZSBidWlsZCB3b3Jr
-          ZmxvdykgYmVjYXVzZSBDT05GSUdfQ01ETElORV9GT1JDRT15LgoKZGVmaW5lIERldmljZS96dGVf
-          Zjc2MTV0djMKICAkKERldmljZS96dGUteGdwb24tb251LW5hbmQtdWJpKQogIERFVklDRV9WRU5E
-          T1IgOj0gWlRFCiAgREVWSUNFX01PREVMIDo9IFpYSE4gRjc2MTVUVjMKICBERVZJQ0VfRFRTIDo9
-          IHp4Mjc5MTMzLXp0ZS1mNzYxNXR2MwogIEtFUk5FTF9TSVpFIDo9IDE2Mzg0awogIERFVklDRV9Q
-          QUNLQUdFUyArPSBcCglrbW9kLW10NzkxNWUgXAoJa21vZC1tdDc5MTYtZmlybXdhcmUgXAoJd3Bh
-          ZC1vcGVuc3NsIFwKCXp0ZS13bGFuLWNhbGRhdGEgXAoJJChaVEVfV0lGSV9NRVNIX1BBQ0tBR0VT
-          KQogIFNVUFBPUlRFRF9ERVZJQ0VTIDo9IHp0ZSxmNzYxNXR2MyB6dGUsenhobi1mNzYxNXR2Mwpl
-          bmRlZgpUQVJHRVRfREVWSUNFUyArPSB6dGVfZjc2MTV0djMK
+          b3Q9L2Rldi91YmlibG9jazBfMCBhbmQKIyB1YmkubXRkPXViaSAoYWRkZWQgYnkgdGhlIGJ1aWxk
+          IHdvcmtmbG93KSBiZWNhdXNlIENPTkZJR19DTURMSU5FX0ZPUkNFPXkuCgpkZWZpbmUgRGV2aWNl
+          L3p0ZV9mNzYxNXR2MwogICQoRGV2aWNlL3p0ZS14Z3Bvbi1vbnUtbmFuZC11YmkpCiAgREVWSUNF
+          X1ZFTkRPUiA6PSBaVEUKICBERVZJQ0VfTU9ERUwgOj0gWlhITiBGNzYxNVRWMwogIERFVklDRV9E
+          VFMgOj0gengyNzkxMzMtenRlLWY3NjE1dHYzCiAgS0VSTkVMX1NJWkUgOj0gMTYzODRrCiAgREVW
+          SUNFX1BBQ0tBR0VTICs9IFwKCWttb2QtbXQ3OTE1ZSBcCglrbW9kLW10NzkxNi1maXJtd2FyZSBc
+          Cgl3cGFkLW9wZW5zc2wgXAoJenRlLXdsYW4tY2FsZGF0YSBcCgkkKFpURV9XSUZJX01FU0hfUEFD
+          S0FHRVMpCiAgU1VQUE9SVEVEX0RFVklDRVMgOj0genRlLGY3NjE1dHYzIHp0ZSx6eGhuLWY3NjE1
+          dHYzCmVuZGVmClRBUkdFVF9ERVZJQ0VTICs9IHp0ZV9mNzYxNXR2Mwo=
           MK_B64
           test -s src/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7615tv3.dts
           test -s src/target/linux/zte/image/boards/community/zte_f7615tv3.mk
@@ -259,7 +259,7 @@ jobs:
         run: |
           set -euo pipefail
           cfg=src/target/linux/zte/zx279133/config-7.3
-          sed -i 's#^CONFIG_CMDLINE="\(.*\)"#CONFIG_CMDLINE="\1 root=ubi0:rootfs ubi.mtd=ubi"#' "$cfg"
+          sed -i 's#^CONFIG_CMDLINE="\(.*\)"#CONFIG_CMDLINE="\1 root=/dev/ubiblock0_0 ubi.mtd=ubi"#' "$cfg"
           grep '^CONFIG_CMDLINE=' "$cfg"
       - name: Update and install feeds
         working-directory: src
