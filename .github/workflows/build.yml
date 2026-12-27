@@ -6,9 +6,6 @@ name: Build ZWRT F7615TV3 (persistent)
 # squashfs sysupgrade.bin and initramfs.itb on GitHub Actions.
 # Usage: add this file as .github/workflows/build.yml and push/run it.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
