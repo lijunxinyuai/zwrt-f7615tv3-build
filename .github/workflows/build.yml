@@ -6,9 +6,6 @@ name: Build ZWRT F7615TV3 (initramfs)
 # Usage: create a repository, add this file as .github/workflows/build.yml,
 # then run the "Build ZWRT F7615TV3 (initramfs)" workflow.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
